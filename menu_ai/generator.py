@@ -1,4 +1,4 @@
-"""A self-contained menu generator with Almaty-inspired recipes."""
+﻿"""A self-contained menu generator with Almaty-inspired recipes."""
 import random
 import json
 import urllib.request
@@ -49,6 +49,25 @@ def _prompt_ingredients(prompt):
     lowered = prompt.lower()
     return [(title, display) for tokens, title, display in INGREDIENT_HINTS if any(token in lowered for token in tokens)]
 
+CATEGORY_MAP = {
+    "Матча и авторские напитки": "drinks", "Боулы": "bowls", "Десерты": "desserts",
+    "Свежая выпечка": "bakery", "Основные блюда": "mains",
+    "Плов и восточные блюда": "eastern_mains", "Мезе и восточные закуски": "eastern_meze",
+    "Авторские чаи": "eastern_tea", "Восточные десерты": "eastern_desserts",
+    "Свежая выпечка (лепёшки, самса, катлама)": "eastern_mains",
+    "Крафтовые бургеры": "burgers", "Снеки и комбо-наборы": "fastfood_snacks",
+    "Авторские напитки и лимонады": "drinks", "Суши и роллы": "sushi",
+    "Неаполитанская / авторская пицца": "pizza",
+}
+
+VENUE_CATEGORIES = {
+    "Современное кафе & Матча-бар": ["Матча и авторские напитки", "Боулы", "Десерты", "Свежая выпечка", "Основные блюда"],
+    "Восточное кафе / Нео-Восток": ["Плов и восточные блюда", "Мезе и восточные закуски", "Авторские чаи", "Восточные десерты", "Свежая выпечка (лепёшки, самса, катлама)"],
+    "Крафтовый фастфуд & Бургерная": ["Крафтовые бургеры", "Снеки и комбо-наборы", "Авторские напитки и лимонады", "Десерты"],
+    "Авторская пекарня-кондитерская": ["Свежая выпечка", "Десерты", "Матча и авторские напитки", "Авторские чаи"],
+    "Городское фьюжн-бистро (суши / боулы / пицца)": ["Суши и роллы", "Неаполитанская / авторская пицца", "Боулы", "Основные блюда", "Авторские напитки и лимонады"],
+}
+
 def _prompt_category(prompt, current_key):
     lowered = prompt.lower()
     if any(word in lowered for word in ("бургер", "бургерн", "котлет")): return "burgers"
@@ -70,7 +89,6 @@ def generate_items(category, count=3, season="", vibe="", venue="", prompt="", i
         key={"drinks":"eastern_tea","mains":"eastern_mains","desserts":"eastern_desserts"}.get(key,key)
     elif "Крафтовый фастфуд" in venue and key=="drinks":
         key="fastfood_snacks"
-    key=_prompt_category(prompt, key)
     dishes=RECIPES.get(key, RECIPES["mains"])
     selected=[KAMI_SPECIAL] if inspiration else random.SystemRandom().sample(dishes,k=min(max(1,count),len(dishes)))
     ingredients=_prompt_ingredients(prompt)
@@ -121,3 +139,4 @@ def enrich_with_gemini(items, filters, api_key):
         answer=json.loads(response.read())['candidates'][0]['content']['parts'][0]['text']
     polished=json.loads(answer)
     return polished if isinstance(polished,list) and polished else items
+

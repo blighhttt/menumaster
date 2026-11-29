@@ -7,7 +7,7 @@ from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 from django.views.decorators.csrf import ensure_csrf_cookie
-from .generator import generate_items
+from .generator import generate_items, VENUE_CATEGORIES
 from .models import SavedMenu
 
 @ensure_csrf_cookie
@@ -19,13 +19,17 @@ def generate(request):
     try:
         payload = json.loads(request.body or '{}')
         category = payload.get('category', 'Основные блюда')
+        venue = payload.get('venue', '')
+        allowed = VENUE_CATEGORIES.get(venue, [])
+        if category not in allowed:
+            return JsonResponse({'error': 'Выберите категорию, подходящую формату заведения.'}, status=400)
         payload['prompt'] = str(payload.get('prompt', '')).strip()[:600]
         items = generate_items(
             category,
             max(1, min(int(payload.get('count', 3)), 5)),
             payload.get('season', ''),
             payload.get('vibe', ''),
-            payload.get('venue', ''),
+            venue,
             prompt=payload['prompt'],
             inspiration=payload.get('inspiration', False) in (True, 1, 'true', '1', 'on'),
         )
@@ -43,9 +47,37 @@ def generate(request):
             item['choice'] = inspiration
             if inspiration:
                 item['category'] = 'Выбор Ками 🤍'
+            _add_insights(item)
         return JsonResponse({'items': items})
     except (ValueError, TypeError, json.JSONDecodeError):
         return JsonResponse({'error': 'Проверьте параметры генерации.'}, status=400)
+
+def _add_insights(item):
+    cost = max(200, round(int(item.get('price', 0)) * 0.32 / 50) * 50)
+    item['analytics'] = {'food_cost': cost, 'margin': max(0, round((1-cost/max(1,int(item.get('price',1))))*100)), 'tags': ['#авторское', '#сбалансированный_вкус'], 'trend_match': 92}
+
+@require_POST
+def generate_set(request):
+    try:
+        payload = json.loads(request.body or '{}')
+        venue = payload.get('venue', '')
+        categories = VENUE_CATEGORIES.get(venue)
+        if not categories:
+            return JsonResponse({'error': 'Выберите формат заведения.'}, status=400)
+        # A varied, cohesive set built only from this venue's allowed categories.
+        preferred = [c for c in categories if c in ('Матча и авторские напитки','Боулы','Мезе и восточные закуски','Снеки и комбо-наборы','Основные блюда','Плов и восточные блюда','Суши и роллы','Неаполитанская / авторская пицца','Десерты','Восточные десерты')]
+        chosen = (preferred or categories)[:4]
+        while len(chosen) < 4:
+            chosen.append(categories[len(chosen) % len(categories)])
+        items = []
+        for category in chosen:
+            dish = generate_items(category, 1, payload.get('season',''), payload.get('vibe',''), venue, '', False)[0]
+            dish['category'] = category
+            _add_insights(dish)
+            items.append(dish)
+        return JsonResponse({'items': items})
+    except (ValueError, TypeError, json.JSONDecodeError):
+        return JsonResponse({'error': 'Не удалось собрать сет меню.'}, status=400)
 
 @require_POST
 def save_item(request):

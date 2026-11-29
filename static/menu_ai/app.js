@@ -5,6 +5,21 @@
   const posterContent = document.querySelector('#poster-content');
   const toast = document.querySelector('#kami-toast');
   let latest = [];
+  let fullSet = false;
+  const venueCategories = {
+    'Современное кафе & Матча-бар':['Матча и авторские напитки','Боулы','Десерты','Свежая выпечка','Основные блюда'],
+    'Восточное кафе / Нео-Восток':['Плов и восточные блюда','Мезе и восточные закуски','Авторские чаи','Восточные десерты','Свежая выпечка (лепёшки, самса, катлама)'],
+    'Крафтовый фастфуд & Бургерная':['Крафтовые бургеры','Снеки и комбо-наборы','Авторские напитки и лимонады','Десерты'],
+    'Авторская пекарня-кондитерская':['Свежая выпечка','Десерты','Матча и авторские напитки','Авторские чаи'],
+    'Городское фьюжн-бистро (суши / боулы / пицца)':['Суши и роллы','Неаполитанская / авторская пицца','Боулы','Основные блюда','Авторские напитки и лимонады']
+  };
+  const venueSelect = form.querySelector('[name="venue"]'), categorySelect = form.querySelector('[name="category"]');
+  function updateCategories() {
+    const allowed = venueCategories[venueSelect.value] || [];
+    categorySelect.replaceChildren(...allowed.map((category, i) => new Option(category, category, i === 0, i === 0)));
+  }
+  venueSelect.addEventListener('change', updateCategories);
+  updateCategories();
 
   const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
   const csrf = () => document.cookie.split('; ').find(part => part.startsWith('csrftoken='))?.split('=')[1] || '';
@@ -19,7 +34,7 @@
   }
 
   function itemMarkup(item) {
-    return `<article class="poster-item"><span class="poster-orb">${typeIcon(item)}</span><div class="poster-item-copy"><h4>${esc(item.name)}</h4><p>${esc(item.description)}</p></div><strong class="poster-price">${price(item.price)}</strong></article>`;
+    return `<article class="poster-item"><span class="poster-orb">${typeIcon(item)}</span><div class="poster-item-copy"><h4 contenteditable="true" role="textbox" aria-label="Название блюда">${esc(item.name)}</h4><p contenteditable="true" role="textbox" aria-label="Описание блюда">${esc(item.description)}</p></div><strong class="poster-price" contenteditable="true" role="textbox" aria-label="Цена">${price(item.price)}</strong></article>`;
   }
 
   function itemsMarkup(items, layout = 'poster-list') {
@@ -99,6 +114,7 @@
       <div class="flex justify-between gap-3 items-start"><span class="text-[10px] tracking-[.18em] uppercase text-leaf">${esc(item.category)}</span><span class="font-semibold whitespace-nowrap">${price(item.price)}</span></div>
       ${item.choice ? '<div class="kami-choice">Выбор Ками 🤍</div>' : ''}
       <h3 class="font-serif text-3xl mt-4">${esc(item.name)}</h3><p class="text-sm text-ink/65 leading-relaxed mt-2">${esc(item.description)}</p>
+      <details class="mt-4 rounded-xl bg-sage/40 px-4 py-3 text-xs text-ink/70"><summary class="cursor-pointer font-semibold">Экономика и вкусовой профиль</summary><p class="mt-2">Себестоимость: ${Number(item.analytics?.food_cost || 0).toLocaleString('ru-RU')} ₸ · Маржа: ${item.analytics?.margin ?? 0}%</p><p class="mt-1">${(item.analytics?.tags || []).map(esc).join(' ')} · ${item.analytics?.trend_match ?? 0}% match</p></details>
       <div class="flex flex-wrap justify-between gap-3 mt-4 text-xs text-ink/50"><span>${esc(item.nutrition)}</span><button class="save-item text-leaf hover:underline" data-index="${index}">${window.USER_AUTH ? 'Сохранить в моё меню' : 'Войти, чтобы сохранить'}</button></div>
       <div class="mt-5 pt-4 border-t border-ink/10 flex justify-between items-center gap-3"><span class="text-[10px] uppercase tracking-widest text-ink/40">для ваших соцсетей</span><button class="copy-post rounded-full border border-ink/15 px-4 py-2 text-xs hover:bg-sage" data-index="${index}">Скопировать для соцсетей</button></div><p class="copy-feedback hidden text-xs text-leaf mt-2">Скопировано!</p>
     </article>`).join('');
@@ -114,7 +130,7 @@
     try {
       const payload = Object.fromEntries(new FormData(form));
       payload.inspiration = form.dataset.inspiration === 'true';
-      const response = await fetch('/api/generate/', {method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':csrf()},body:JSON.stringify(payload)});
+      const response = await fetch(fullSet ? '/api/generate-set/' : '/api/generate/', {method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':csrf()},body:JSON.stringify(payload)});
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Ошибка генерации');
       render(data.items);
@@ -122,10 +138,13 @@
       results.innerHTML = `<div class="rounded-3xl bg-rose p-7">${esc(error.message)}</div>`;
     } finally {
       form.dataset.inspiration = 'false';
+      fullSet = false;
       button.disabled = false;
       button.innerHTML = 'Сгенерировать идеи <span class="ml-2">✦</span>';
     }
   });
+
+  document.querySelector('#generate-set-btn').addEventListener('click', () => { fullSet = true; form.dispatchEvent(new Event('submit', {bubbles:true,cancelable:true})); });
 
   results.addEventListener('click', async event => {
     const copyButton = event.target.closest('.copy-post');
