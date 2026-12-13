@@ -4,6 +4,17 @@
 {% block content %}<main>
 <section id="hero" class="max-w-7xl mx-auto px-5 lg:px-8 py-20 grid lg:grid-cols-2 gap-10 items-center"><div><span class="eyebrow">✳ вкус города, созданный с умом</span><h1 class="font-serif text-[3.5rem] md:text-[5.6rem] leading-[.92] mt-7">От свежей идеи<br>до меню <em class="text-leaf">за пару минут</em></h1><p class="text-lg text-ink/65 max-w-lg mt-7">Авторские блюда, честная экономика и красивое меню с настроением Алматы.</p><a href="#concept" class="wizard-start inline-flex bg-ink text-white px-7 py-4 rounded-full mt-8">Начать создавать ↘</a></div><div class="hero-art min-h-[430px] rounded-[2.5rem] bg-gradient-to-br from-sage via-[#eff0e6] to-rose flex items-center justify-center"><div class="w-64 h-80 rotate-[5deg] rounded-[2rem] bg-white/75 shadow-xl p-6 flex flex-col justify-between"><small>МЕНЮ ГЕНЕРАТОР</small><div class="text-center"><span class="text-7xl">🍵</span><p class="font-serif text-3xl mt-6">Вкус Алматы</p></div><small>43° N · с любовью</small></div></div></section>
 <nav class="wizard-nav" aria-label="Шаги"><button data-step="concept">1. Концепция</button><button data-step="dishes">2. Блюда</button><button data-step="design" disabled>3. Дизайн</button><button data-step="export" disabled>4. Скачать</button></nav>
+<aside id="caesar-story" class="caesar-story" aria-label="Как собирается салат Цезарь" aria-live="polite">
+  <div class="caesar-caption"><span>собираем идею</span><strong id="caesar-status">Чистая тарелка</strong></div>
+  <div class="caesar-scene"><div class="caesar-plate">
+    <span class="caesar-rim"></span><span class="caesar-accent"></span>
+    <span class="caesar-ingredient caesar-chicken" data-ingredient="chicken"><i></i><i></i><i></i><i></i></span>
+    <span class="caesar-ingredient caesar-romaine" data-ingredient="romaine"><i></i><i></i><i></i><i></i><i></i></span>
+    <span class="caesar-ingredient caesar-croutons" data-ingredient="croutons"><i></i><i></i><i></i><i></i></span>
+    <span class="caesar-ingredient caesar-parmesan" data-ingredient="parmesan"><i></i><i></i><i></i><i></i><i></i></span>
+    <span class="caesar-ingredient caesar-dressing" data-ingredient="dressing"><i></i><i></i><i></i></span>
+  </div></div>
+</aside>
 <section id="concept" data-panel="concept" class="wizard-panel bg-[#f1eee8] py-16"><div class="max-w-7xl mx-auto px-5"><p class="eyebrow">01 / концепция</p><h2 class="font-serif text-5xl mt-3">Ваш следующий хит</h2><form id="generator-form" class="mt-8 bg-white rounded-[2rem] p-6 md:p-8 shadow-soft grid md:grid-cols-2 gap-5">{% csrf_token %}
 <label class="field-label">Формат заведения<select name="venue"><option>Современное кафе &amp; Матча-бар</option><option>Восточное кафе / Нео-Восток</option><option>Крафтовый фастфуд &amp; Бургерная</option><option>Авторская пекарня-кондитерская</option><option>Городское фьюжн-бистро (суши / боулы / пицца)</option></select></label>
 <label class="field-label">Сезон<select name="season"><option>Весна — цветущие яблони и свежая зелень</option><option>Лето — прохлада предгорий и ягоды</option><option>Золотая осень — пряности, тыква, инжир</option><option>Зима — уют после Медеу и Шымбулака</option></select></label>

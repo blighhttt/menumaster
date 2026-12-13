@@ -7,6 +7,31 @@
   let latest=[], fullSet=false, cart=window.INITIAL_MENU?.length?window.INITIAL_MENU:JSON.parse(localStorage.getItem('menuCart')||'[]');
   const icons={drink:'☕',bowl:'🥣',burger:'🍔',pizza:'🍕',dessert:'🍰',sushi:'🍣',bakery:'🥐',main:'🍽️'};
   const typeIcon=item=>icons[item.icon]||(/боул|поке/i.test(item.name)?'🥣':/брю|кофе|матча|чай|раф|латте|тоник|лимонад|смузи/i.test(item.name)?'☕':/ризотто|плов|манты/i.test(item.name)?'🍲':/суши|ролл/i.test(item.name)?'🍣':/самса/i.test(item.name)?'🥟':'🍽️');
+  const caesar=$('#caesar-story'), caesarStatus=$('#caesar-status');
+  let venueChosen=false, vibeChosen=false, currentStep='concept', scrollFrame=0;
+  const caesarLabels={empty:'Чистая тарелка',chicken:'Добавляем курицу',romaine:'Свежий ромэн',croutons:'Хрустящие сухарики',parmesan:'Стружка пармезана',dressing:'Финальный соус'};
+
+  function updateCaesar(step=currentStep){
+    currentStep=step;
+    const level=Math.max(0,['concept','dishes','design','export'].indexOf(step));
+    const state={chicken:venueChosen,romaine:vibeChosen,croutons:level>=1,parmesan:level>=2,dressing:level>=3};
+    Object.entries(state).forEach(([name,visible])=>caesar?.querySelector(`[data-ingredient="${name}"]`)?.classList.toggle('is-visible',visible));
+    const last=['dressing','parmesan','croutons','romaine','chicken'].find(name=>state[name]);
+    if(caesarStatus)caesarStatus.textContent=caesarLabels[last||'empty'];
+  }
+  function updatePlateTurn(){
+    scrollFrame=0;
+    const turn=Math.sin(window.scrollY/330)*3.2;
+    caesar?.style.setProperty('--plate-turn',`${turn.toFixed(2)}deg`);
+  }
+  window.addEventListener('scroll',()=>{if(!scrollFrame)scrollFrame=requestAnimationFrame(updatePlateTurn)},{passive:true});
+  form.venue.addEventListener('change',()=>{venueChosen=true;updateCaesar()});
+  form.vibe.addEventListener('change',()=>{vibeChosen=true;updateCaesar()});
+  const receipt=document.createElement('div');
+  receipt.className='final-session-receipt';
+  receipt.setAttribute('aria-hidden','true');
+  receipt.innerHTML='<span>MENU MASTER</span><strong>Сессия № 40</strong><p>Дедлайн <b>· вчера</b></p><p>Паника <b>· 0 ₸</b></p><small>ありがとうございます</small>';
+  preview.before(receipt);
 
   function payload(){const fd=new FormData(form), out=Object.fromEntries(fd);out.filters=fd.getAll('filters');out.exclude=JSON.parse(sessionStorage.getItem('shownDishes')||'[]');return out}
   function ingredients(item){return `<table class="economy-table"><thead><tr><th>Продукт</th><th>Количество</th><th>₸</th></tr></thead><tbody>${(item.ingredients||[]).map(x=>`<tr><td>${esc(x.name)}</td><td>${esc(x.amount)}</td><td>${money(x.purchase_price)}</td></tr>`).join('')}</tbody></table>`}
@@ -16,11 +41,28 @@
   function persist(){localStorage.setItem('menuCart',JSON.stringify(cart));renderCart();drawPoster();$$('[data-step=design],[data-step=export]').forEach(b=>b.disabled=!cart.length);if(window.USER_AUTH)fetch('/api/menu/',{method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':csrf()},body:JSON.stringify({items:cart})}).catch(()=>{})}
   function renderCart(){const el=$('#cart-items');el.innerHTML=cart.length?cart.map((x,i)=>`<div class="cart-row"><span>${esc(x.category)} · ${esc(x.name)}</span><span><button data-move="up" data-i="${i}">↑</button><button data-move="down" data-i="${i}">↓</button><button data-remove="${i}">×</button></span></div>`).join(''):'<p class="text-sm text-ink/50 mt-4">Добавьте блюда из нескольких генераций.</p>';if(!cart.length){$('#cart-summary').innerHTML='';return}const margins=cart.map(x=>Number(x.margin||0)),profits=cart.map(x=>Number(x.price)-Number(x.food_cost||0));const max=Math.max(...profits),min=Math.min(...profits);$('#cart-summary').innerHTML=`Средняя маржа: <b>${(margins.reduce((a,b)=>a+b,0)/margins.length).toFixed(1)}%</b><br>Самая прибыльная: ${esc(cart[profits.indexOf(max)].name)}<br>Наименее прибыльная: ${esc(cart[profits.indexOf(min)].name)}`}
   async function generate(){const btn=$('#generate-btn'), controller=new AbortController(), timer=setTimeout(()=>controller.abort(),65000), slow=setTimeout(()=>{results.innerHTML='<div class="loading-state">Сервер просыпается. Это может занять до минуты…</div>'},5000);btn.disabled=true;results.innerHTML='<div class="loading-state">ИИ изучает концепцию и считает экономику…</div>';try{const r=await fetch(fullSet?'/api/generate-set/':'/api/generate/',{method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':csrf()},body:JSON.stringify(payload()),signal:controller.signal});const data=await r.json();if(!r.ok)throw Error(data.error||'Ошибка генерации');const shown=JSON.parse(sessionStorage.getItem('shownDishes')||'[]');sessionStorage.setItem('shownDishes',JSON.stringify([...new Set([...shown,...data.items.map(x=>x.name)])]));render(data.items,data.warning);go('dishes')}catch(e){results.innerHTML=`<div class="soft-warning">${e.name==='AbortError'?'Сервер отвечает слишком долго. Попробуйте ещё раз через минуту.':esc(e.message)}</div>`}finally{clearTimeout(timer);clearTimeout(slow);btn.disabled=false;fullSet=false}}
-  form.addEventListener('submit',e=>{e.preventDefault();generate()});$('#generate-set-btn').onclick=()=>{fullSet=true;generate()};form.margin.oninput=e=>$('#margin-output').textContent=e.target.value+'%';form.language.onchange=drawPoster;
+  form.addEventListener('submit',e=>{e.preventDefault();venueChosen=true;vibeChosen=true;updateCaesar();generate()});$('#generate-set-btn').onclick=()=>{venueChosen=true;vibeChosen=true;updateCaesar();fullSet=true;generate()};form.margin.oninput=e=>$('#margin-output').textContent=e.target.value+'%';form.language.onchange=drawPoster;
   results.onclick=e=>{const b=e.target.closest('.cart-toggle');if(!b)return;const item=latest[+b.dataset.index],i=cart.findIndex(x=>x.name===item.name);if(i>=0)cart.splice(i,1);else cart.push(item);persist();render(latest)};
   $('#cart-items').onclick=e=>{const i=Number(e.target.dataset.remove??e.target.dataset.i);if(Number.isNaN(i))return;if(e.target.dataset.remove!==undefined)cart.splice(i,1);else{const j=e.target.dataset.move==='up'?i-1:i+1;if(j>=0&&j<cart.length)[cart[i],cart[j]]=[cart[j],cart[i]]}persist()};
 
-  const steps=['concept','dishes','design','export'];function go(step,push=true){if((step==='design'||step==='export')&&!cart.length)return;$$('.wizard-panel').forEach(p=>p.classList.toggle('active',p.dataset.panel===step));$$('.wizard-nav button').forEach(b=>b.classList.toggle('active',b.dataset.step===step));if(push)history.pushState({step},'',`#${step}`);window.scrollTo({top:$('.wizard-nav').offsetTop-80,behavior:'smooth'})}$$('.wizard-nav button').forEach(b=>b.onclick=()=>go(b.dataset.step));$$('.wizard-start').forEach(a=>a.onclick=e=>{e.preventDefault();go('concept')});window.onpopstate=()=>go(location.hash.slice(1)||'concept',false);$('#wizard-back').onclick=()=>go(steps[Math.max(0,steps.indexOf(location.hash.slice(1))-1)]);$('#wizard-next').onclick=()=>go(steps[Math.min(3,steps.indexOf(location.hash.slice(1))+1)]);
+  const steps=['concept','dishes','design','export'];
+  function go(step,push=true){
+    if((step==='design'||step==='export')&&!cart.length)return;
+    $$('.wizard-panel').forEach(panel=>panel.classList.toggle('active',panel.dataset.panel===step||(step==='export'&&panel.dataset.panel==='design')));
+    $$('.wizard-nav button').forEach(button=>button.classList.toggle('active',button.dataset.step===step));
+    document.body.classList.toggle('final-menu-active',step==='export');
+    updateCaesar(step);
+    if(push)history.pushState({step},'',`#${step}`);
+    requestAnimationFrame(()=>{
+      const target=step==='export'?$('#export'):$('.wizard-nav');
+      window.scrollTo({top:Math.max(0,target.offsetTop-80),behavior:'smooth'});
+    });
+  }
+  $$('.wizard-nav button').forEach(button=>button.onclick=()=>go(button.dataset.step));
+  $$('.wizard-start').forEach(link=>link.onclick=event=>{event.preventDefault();go('concept')});
+  window.onpopstate=()=>go(location.hash.slice(1)||'concept',false);
+  $('#wizard-back').onclick=()=>go(steps[Math.max(0,steps.indexOf(currentStep)-1)]);
+  $('#wizard-next').onclick=()=>go(steps[Math.min(3,steps.indexOf(currentStep)+1)]);
   $$('.template-tab').forEach(t=>t.onclick=()=>{$$('.template-tab').forEach(x=>x.classList.remove('active'));t.classList.add('active');preview.className=`menu-poster ${t.dataset.template} mt-8`;drawPoster()});$('#toggle-templates').onclick=e=>{const open=$('.poster-tabs').classList.toggle('expanded');e.target.textContent=open?'Свернуть':'Показать все шаблоны (17)'};
   $('#print-menu').onclick=()=>window.print();$('#download-menu').onclick=async()=>{const input=$('#cafe-name'),span=document.createElement('span');span.className=input.className;span.textContent=input.value;span.style.cssText=getComputedStyle(input).cssText;input.replaceWith(span);const fmt=$('#export-format').value;preview.dataset.format=fmt;const url=$('#qr-url').value;let qr;if(url&&window.QRCode){qr=$('#qr-canvas');qr.hidden=false;await QRCode.toCanvas(qr,url,{width:110});preview.append(qr)}try{const canvas=await html2canvas(preview,{scale:2,backgroundColor:null});const a=document.createElement('a');a.download=`menu-${fmt}.png`;a.href=canvas.toDataURL();a.click()}finally{span.replaceWith(input);qr?.remove();drawPoster()}};
   renderCart();drawPoster();go(location.hash.slice(1)||'concept',false);persist();
