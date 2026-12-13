@@ -2,6 +2,8 @@
 import random
 import json
 import urllib.request
+import re
+from decimal import Decimal
 
 RECIPES = {
  "drinks": [("Матча-латте с мёдом предгорий", "Церемониальная матча, шёлковое овсяное молоко и капля цветочного мёда из предгорий Заилийского Алатау.",2400,"280 мл · 148 ккал · Б 5 / Ж 6 / У 19"),("Облепиховый юдзу-тоник","Яркая облепиха, цитрусовый юдзу и холодный тоник — маленькое лето даже в январе.",2200,"320 мл · 96 ккал · Б 1 / Ж 0 / У 23"),("Раф «Панфилов» с кардамоном","Нежный сливочный раф с ванилью и кардамоном для медленных прогулок по старому центру.",2100,"250 мл · 214 ккал · Б 4 / Ж 15 / У 18"),("Колд-брю «Терренкур»","Выдержанный 18 часов колд-брю с нотами тёмного шоколада и прохладой горных троп.",1900,"300 мл · 8 ккал · Б 0 / Ж 0 / У 2")],
@@ -83,16 +85,46 @@ def _prompt_category(prompt, current_key):
         return "fastfood_snacks"
     return current_key
 
-def generate_items(category, count=3, season="", vibe="", venue="", prompt="", inspiration=False):
+def _constraints(prompt, filters=()):
+    text = " ".join([prompt, *filters]).lower()
+    budget = re.search(r"(?:до|не дороже|бюджет\D{0,8})(\d[\d ]{2,})", text)
+    return {
+        "vegan": "веган" in text, "vegetarian": "вегетариан" in text,
+        "sugar_free": "без сахара" in text, "gluten_free": "без глютена" in text,
+        "lactose_free": "без лактоз" in text, "nut_free": "без орех" in text,
+        "spicy": "остр" in text, "halal": "халал" in text,
+        "budget": int(budget.group(1).replace(" ", "")) if budget else None,
+    }
+
+
+def _ingredient_rows(name, key, constraints):
+    base = [("Основной продукт", "180 г", 480), ("Овощи и зелень", "90 г", 220), ("Соус и специи", "45 г", 150)]
+    if key in ("drinks", "eastern_tea"): base = [("Основа напитка", "250 мл", 260), ("Фрукты / специи", "45 г", 180), ("Лёд и декор", "60 г", 60)]
+    if key in ("desserts", "eastern_desserts", "bakery"): base = [("Основа", "120 г", 300), ("Крем / начинка", "70 г", 280), ("Декор", "20 г", 100)]
+    if constraints["vegan"] or constraints["vegetarian"]: base[0] = ("Растительная основа", "180 г", 420)
+    return [{"name": n, "amount": amount, "purchase_price": cost} for n, amount, cost in base]
+
+
+def _icon_type(key):
+    return {"drinks":"drink","eastern_tea":"drink","bowls":"bowl","sushi":"sushi","pizza":"pizza","burgers":"burger","desserts":"dessert","eastern_desserts":"dessert","bakery":"bakery","eastern_mains":"main"}.get(key, "main")
+
+
+def generate_items(category, count=3, season="", vibe="", venue="", prompt="", inspiration=False,
+                   filters=None, target_margin=70, budget=None, exclude=None):
     key=CATEGORY_MAP.get(category,"mains")
     if "Восточное кафе" in venue:
         key={"drinks":"eastern_tea","mains":"eastern_mains","desserts":"eastern_desserts"}.get(key,key)
     elif "Крафтовый фастфуд" in venue and key=="drinks":
         key="fastfood_snacks"
     dishes=RECIPES.get(key, RECIPES["mains"])
-    selected=[KAMI_SPECIAL] if inspiration else random.SystemRandom().sample(dishes,k=min(max(1,count),len(dishes)))
+    exclude = set(exclude or [])
+    pool = [dish for dish in dishes if dish[0] not in exclude] or dishes
+    selected=[KAMI_SPECIAL] if inspiration else random.SystemRandom().sample(pool,k=min(max(1,count),len(pool)))
     ingredients=_prompt_ingredients(prompt)
     lowered=prompt.lower()
+    rules = _constraints(prompt, filters or [])
+    if budget: rules["budget"] = int(budget)
+    target_margin = max(50, min(80, int(target_margin or 70)))
     category_label=next((label for label, mapped in CATEGORY_MAP.items() if mapped==key), category)
     vibe_note={"Утренний дзен и эстетика":"Утренний дзен и эстетичная подача.","Энергия большого города":"Бодрый городской характер и яркий контраст вкусов.","Романтичный вечер":"Мягкая подача для неспешного романтичного вечера.","Лёгкий ЗОЖ и баланс":"Лёгкий баланс вкуса, текстуры и свежих ингредиентов."}.get(vibe, "")
     result=[]
@@ -102,8 +134,9 @@ def generate_items(category, count=3, season="", vibe="", venue="", prompt="", i
             food="бургер" if key=="burgers" else "десерт" if key in ("desserts","eastern_desserts") else "пицца" if key=="pizza" else "чай" if key in ("eastern_tea",) else "напиток" if key=="drinks" else "боул" if key=="bowls" else "блюдо"
             if ingredients:
                 ingr=" и ".join(title for title, _ in ingredients[:3])
-                name=f"{adjective}{food.capitalize()} с {ingr}"
-                desc += " По вашей идее добавлены " + ", ".join(display for _, display in ingredients[:3]) + "; вкус и подача собраны под ваш запрос."
+                suffix = ["Городской", "Предгорья", "Зелёный базар", "Алматинский"]
+                name=f"{adjective}{food.capitalize()} «{suffix[len(result) % len(suffix)]}» с {ingr}"
+                desc += " С добавлением " + " и ".join(display for _, display in ingredients[:3]) + "; вкус и подача собраны под ваш запрос."
             elif any(w in lowered for w in ("уют", "романт", "нежн")):
                 desc += " Подача мягкая и уютная — для неспешного вечера в любимой кофейне."
             elif prompt:
@@ -120,23 +153,60 @@ def generate_items(category, count=3, season="", vibe="", venue="", prompt="", i
                 desc += " Восточные пряности и щедрая подача в современной городской интерпретации."
             elif any(word in lowered for word in ("фастфуд", "бургерн", "стритфуд")):
                 desc += " Яркая, удобная подача для быстрого городского перекуса."
-        seasonal=f" Сезонный штрих — {season.lower()}." if season and not inspiration else ""
+        if rules["spicy"]: desc = desc.replace("прохладный мятный", "яркий перечный") + " Выразительная острота поддерживает идею блюда."
+        if rules["vegan"]: desc += " Полностью растительный состав без продуктов животного происхождения."
+        elif rules["vegetarian"]: desc += " Вегетарианский состав без мяса и рыбы."
+        if rules["sugar_free"]: desc += " Без добавленного сахара."
+        if rules["gluten_free"]: desc += " Без глютена."
+        if rules["lactose_free"]: desc += " Без лактозы."
+        if rules["nut_free"]: desc += " Без орехов."
+        if rules["halal"]: desc += " Только халал-продукты."
+        seasonal=f" Сезонный штрих — {season}." if season and not inspiration else ""
         desc += seasonal
         if vibe_note:
             desc += " " + vibe_note
         social=f"✨ {name}\n{desc}\n\nЗаходите за своим маленьким удовольствием 🤍\n#Алматы #кофейняалматы #almatycafe #вкусныйалматы"
-        result.append({"name":name,"description":desc,"price":price,"nutrition":nutrition,"social_post":social,"category":"Выбор Ками 🤍" if inspiration else category_label,"choice":bool(inspiration)})
+        rows = _ingredient_rows(name, key, rules)
+        food_cost = sum(row["purchase_price"] for row in rows)
+        calculated = int(((Decimal(food_cost) / (Decimal(1) - Decimal(target_margin) / 100)) / 100).quantize(Decimal("1")) * 100)
+        maximum = rules["budget"]
+        if maximum and calculated > maximum:
+            factor = max(.45, maximum / calculated)
+            for row in rows: row["purchase_price"] = int(row["purchase_price"] * factor)
+            food_cost = sum(row["purchase_price"] for row in rows)
+            calculated = min(maximum, int((food_cost / (1-target_margin/100) + 99)//100*100))
+            desc += " Экономичная рецептура адаптирована под заданный бюджет."
+        allergens = [] if rules["vegan"] else (["молоко"] if key in ("desserts","bakery","drinks") else [])
+        tags = [label for flag, label in (("vegan","веган"),("vegetarian","вегетарианское"),("sugar_free","без сахара"),("gluten_free","без глютена"),("lactose_free","без лактозы"),("nut_free","без орехов"),("spicy","острое"),("halal","халал")) if rules[flag]]
+        result.append({"name":name,"description":desc,"price":calculated,"nutrition":nutrition,"social_post":social,
+          "category":"Выбор Ками 🤍" if inspiration else category_label,"ingredients":rows,"food_cost":food_cost,
+          "margin":round((calculated-food_cost)/calculated*100,1),"tags":tags,"allergens":allergens,
+          "icon":_icon_type(key),"choice":bool(inspiration)})
     return result
 
-def enrich_with_gemini(items, filters, api_key):
-    """Ask Gemini to polish the locally curated items; safely keep the fallback data."""
-    prompt = ("Верни только JSON-массив из объектов name,description,price,nutrition,social_post,category. "
-              "Сохрани цены и КБЖУ. Пиши изысканно и естественно по-русски, с локальным вайбом Алматы. "
-              f"Параметры: {json.dumps(filters, ensure_ascii=False)}. Блюда: {json.dumps(items, ensure_ascii=False)}")
+REQUIRED_FIELDS = {"name","description","price","nutrition","social_post","category","ingredients","food_cost","margin","tags"}
+
+def _validate(items):
+    if not isinstance(items, list) or not items: raise ValueError("empty response")
+    for item in items:
+        if not REQUIRED_FIELDS <= item.keys() or float(item["price"]) <= 0 or not 0 <= float(item["margin"]) <= 100: raise ValueError("invalid schema")
+        if not isinstance(item["ingredients"], list): raise ValueError("ingredients")
+        total = sum(int(row["purchase_price"]) for row in item["ingredients"])
+        if abs(total-int(item["food_cost"])) > 1: raise ValueError("food cost mismatch")
+        item["food_cost"] = total; item["margin"] = round((int(item["price"])-total)/int(item["price"])*100, 1)
+        item.setdefault("icon", "main"); item.setdefault("allergens", [])
+    return items
+
+def generate_with_gemini(filters, api_key, model="gemini-2.5-flash"):
+    prompt = ("Ты шеф и технолог кафе Алматы. Верни ТОЛЬКО JSON-массив из 3 разных объектов со строгими полями: "
+      "name, description, price, nutrition, social_post, category, ingredients (массив объектов name, amount, purchase_price), "
+      "food_cost, margin, tags, allergens, icon. Себестоимость строго равна сумме purchase_price; margin=(price-food_cost)/price*100. "
+      "Только реально популярные и доступные в Алматы продукты; цены кафе Алматы 2025–2026 в тенге. "
+      "Строго соблюдай пожелание, диету, аллергены, бюджет, сезон, настроение и желаемую маржу. Названия различны. "
+      f"Параметры: {json.dumps(filters, ensure_ascii=False)}")
     body = json.dumps({"contents":[{"parts":[{"text":prompt}]}],"generationConfig":{"responseMimeType":"application/json"}}).encode()
-    req=urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={api_key}",data=body,headers={"Content-Type":"application/json"},method="POST")
-    with urllib.request.urlopen(req, timeout=12) as response:
+    req=urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}",data=body,headers={"Content-Type":"application/json"},method="POST")
+    with urllib.request.urlopen(req, timeout=25) as response:
         answer=json.loads(response.read())['candidates'][0]['content']['parts'][0]['text']
-    polished=json.loads(answer)
-    return polished if isinstance(polished,list) and polished else items
+    return _validate(json.loads(answer))
 

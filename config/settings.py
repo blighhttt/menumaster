@@ -33,7 +33,8 @@ DEBUG = os.getenv(
     'DEBUG',
     'false' if os.getenv('RENDER_EXTERNAL_HOSTNAME') else 'true',
 ).lower() == 'true'
-GEMINI_API_KEY = os.getenv('GEMINI_API_KEY', '')
+LLM_API_KEY = os.getenv('LLM_API_KEY') or os.getenv('GEMINI_API_KEY', '')
+LLM_MODEL = os.getenv('LLM_MODEL', 'gemini-2.5-flash')
 
 ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
 render_hostname = os.getenv('RENDER_EXTERNAL_HOSTNAME')
