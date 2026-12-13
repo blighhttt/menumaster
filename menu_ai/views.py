@@ -30,7 +30,10 @@ def home(request):
     initial=[]
     if request.user.is_authenticated:
         initial=[dict(row.details,id=row.id,name=row.name,description=row.description,price=row.price,nutrition=row.nutrition,social_post=row.social_post,category=row.category) for row in request.user.saved_menu_items.all()]
-    return render(request,"menu_ai/home.html",{"initial_menu_json":json.dumps(initial,ensure_ascii=False)})
+    return render(request,"menu_ai/home.html",{
+        "initial_menu_json":json.dumps(initial,ensure_ascii=False),
+        "venue_categories_json":json.dumps(VENUE_CATEGORIES,ensure_ascii=False),
+    })
 
 @require_POST
 def generate(request):
