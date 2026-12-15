@@ -50,6 +50,12 @@
   form.venue.addEventListener('change',()=>{plateState.venue=Boolean(form.venue.value);plateState.generated=false;refreshCategories();updateCaesar();plateReact()});
   form.vibe.addEventListener('change',()=>{plateState.vibe=Boolean(form.vibe.value);plateState.generated=false;updateCaesar();plateReact()});
   form.category.addEventListener('change',()=>{plateState.category=Boolean(form.category.value);plateState.generated=false;updateCaesar();plateReact()});
+  let promptHasText=Boolean(form.prompt.value.trim());
+  form.prompt.addEventListener('input',()=>{
+    const hasText=Boolean(form.prompt.value.trim());
+    if(hasText&&!promptHasText)$$('input[name="filters"]',form).forEach(input=>{input.checked=false});
+    promptHasText=hasText;
+  });
   const receipt=document.createElement('div');
   receipt.className='final-session-receipt';
   receipt.setAttribute('aria-hidden','true');

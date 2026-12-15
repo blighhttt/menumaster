@@ -97,12 +97,44 @@ def _constraints(prompt, filters=()):
     }
 
 
-def _ingredient_rows(name, key, constraints):
+def _ingredient_rows(name, key, constraints, prompt=""):
     base = [("Основной продукт", "180 г", 480), ("Овощи и зелень", "90 г", 220), ("Соус и специи", "45 г", 150)]
     if key in ("drinks", "eastern_tea"): base = [("Основа напитка", "250 мл", 260), ("Фрукты / специи", "45 г", 180), ("Лёд и декор", "60 г", 60)]
     if key in ("desserts", "eastern_desserts", "bakery"): base = [("Основа", "120 г", 300), ("Крем / начинка", "70 г", 280), ("Декор", "20 г", 100)]
-    if constraints["vegan"] or constraints["vegetarian"]: base[0] = ("Растительная основа", "180 г", 420)
+    if constraints["vegan"] or constraints["vegetarian"]:
+        plant = "Грибная котлета из вешенок и фасоли" if key == "burgers" else "Растительная основа"
+        base[0] = (plant, "180 г", 420)
+    if constraints["spicy"]:
+        base[-1] = ("Острый соус с красным чили", "45 г", 150)
     return [{"name": n, "amount": amount, "purchase_price": cost} for n, amount, cost in base]
+
+
+def _apply_food_constraints(name, desc, key, rules, prompt, index):
+    """Make dietary filters part of the dish itself, not merely its tags."""
+    plant_names = {
+        "burgers": "Грибной бургер",
+        "sushi": "Овощной ролл",
+        "eastern_mains": "Овощное восточное блюдо",
+        "fastfood_snacks": "Растительный стрит-фуд",
+        "mains": "Блюдо с грибами и овощами",
+        "bowls": "Овощной боул",
+        "pizza": "Овощная пицца",
+    }
+    if rules["vegan"] or rules["vegetarian"]:
+        base = plant_names.get(key, name)
+        variants = ("с вешенками", "с печёным перцем", "с баклажаном")
+        name = f"{base} {variants[index % len(variants)]}"
+        if key == "burgers" and "гриб" in prompt.lower():
+            name = f"Грибной бургер {variants[index % len(variants)]}"
+        desc = ("Растительная основа, сезонные овощи, свежая зелень и ароматные специи "
+                "собраны без мяса и рыбы.")
+        if rules["vegan"]:
+            desc += " Соус и остальные компоненты также без продуктов животного происхождения."
+    if rules["spicy"]:
+        if not name.lower().startswith("остр"):
+            name = "Острый " + name[0].lower() + name[1:]
+        desc += " Красный чили и острый перечный соус дают заметную, сбалансированную остроту."
+    return name, desc
 
 
 def _icon_type(key):
@@ -128,7 +160,7 @@ def generate_items(category, count=3, season="", vibe="", venue="", prompt="", i
     category_label=next((label for label, mapped in CATEGORY_MAP.items() if mapped==key), category)
     vibe_note={"Утренний дзен и эстетика":"Утренний дзен и эстетичная подача.","Энергия большого города":"Бодрый городской характер и яркий контраст вкусов.","Романтичный вечер":"Мягкая подача для неспешного романтичного вечера.","Лёгкий ЗОЖ и баланс":"Лёгкий баланс вкуса, текстуры и свежих ингредиентов."}.get(vibe, "")
     result=[]
-    for name,desc,price,nutrition in selected:
+    for item_index, (name,desc,price,nutrition) in enumerate(selected):
         if prompt and not inspiration:
             adjective="Острый " if "остр" in lowered else "Осенний " if any(w in lowered for w in ("осен", "тыкв", "корица")) else "Авторский " if "авторск" in lowered else ""
             food="бургер" if key=="burgers" else "десерт" if key in ("desserts","eastern_desserts") else "пицца" if key=="pizza" else "чай" if key in ("eastern_tea",) else "напиток" if key=="drinks" else "боул" if key=="bowls" else "блюдо"
@@ -153,7 +185,7 @@ def generate_items(category, count=3, season="", vibe="", venue="", prompt="", i
                 desc += " Восточные пряности и щедрая подача в современной городской интерпретации."
             elif any(word in lowered for word in ("фастфуд", "бургерн", "стритфуд")):
                 desc += " Яркая, удобная подача для быстрого городского перекуса."
-        if rules["spicy"]: desc = desc.replace("прохладный мятный", "яркий перечный") + " Выразительная острота поддерживает идею блюда."
+        name, desc = _apply_food_constraints(name, desc, key, rules, prompt, item_index)
         if rules["vegan"]: desc += " Полностью растительный состав без продуктов животного происхождения."
         elif rules["vegetarian"]: desc += " Вегетарианский состав без мяса и рыбы."
         if rules["sugar_free"]: desc += " Без добавленного сахара."
@@ -166,7 +198,7 @@ def generate_items(category, count=3, season="", vibe="", venue="", prompt="", i
         if vibe_note:
             desc += " " + vibe_note
         social=f"✨ {name}\n{desc}\n\nЗаходите за своим маленьким удовольствием 🤍\n#Алматы #кофейняалматы #almatycafe #вкусныйалматы"
-        rows = _ingredient_rows(name, key, rules)
+        rows = _ingredient_rows(name, key, rules, prompt)
         food_cost = sum(row["purchase_price"] for row in rows)
         calculated = int(((Decimal(food_cost) / (Decimal(1) - Decimal(target_margin) / 100)) / 100).quantize(Decimal("1")) * 100)
         maximum = rules["budget"]
@@ -197,16 +229,37 @@ def _validate(items):
         item.setdefault("icon", "main"); item.setdefault("allergens", [])
     return items
 
+
+ANIMAL_WORDS = ("говядин", "теляти", "свинин", "бекон", "ветчин", "куриц", "курин", "индейк",
+                "ягн", "баран", "конин", "казы", "лосос", "форел", "тунц", "рыб", "кревет")
+SPICY_WORDS = ("чили", "халапень", "остр", "шрирач", "табаско", "перечн")
+
+
+def validate_constraints(items, prompt="", filters=()):
+    """Reject an AI response that only claims compliance while keeping conflicting food."""
+    rules = _constraints(prompt, filters)
+    for item in items:
+        ingredient_text = " ".join(str(row.get("name", "")) for row in item.get("ingredients", []))
+        recipe = " ".join((str(item.get("name", "")), ingredient_text)).lower()
+        if (rules["vegan"] or rules["vegetarian"]) and any(word in recipe for word in ANIMAL_WORDS):
+            raise ValueError("animal product conflicts with vegetarian filter")
+        if rules["spicy"] and not any(word in ingredient_text.lower() for word in SPICY_WORDS):
+            raise ValueError("spicy ingredient is missing")
+    return items
+
 def generate_with_gemini(filters, api_key, model="gemini-2.5-flash"):
     prompt = ("Ты шеф и технолог кафе Алматы. Верни ТОЛЬКО JSON-массив из 3 разных объектов со строгими полями: "
       "name, description, price, nutrition, social_post, category, ingredients (массив объектов name, amount, purchase_price), "
       "food_cost, margin, tags, allergens, icon. Себестоимость строго равна сумме purchase_price; margin=(price-food_cost)/price*100. "
       "Только реально популярные и доступные в Алматы продукты; цены кафе Алматы 2025–2026 в тенге. "
-      "Строго соблюдай пожелание, диету, аллергены, бюджет, сезон, настроение и желаемую маржу. Названия различны. "
+      "Строго соблюдай ВСЕ фильтры одновременно в названии, описании и ingredients. Названия различны. "
+      "При вегетарианском или веганском фильтре запрещены мясо, птица, рыба и морепродукты. "
+      "При фильтре острое обязательно добавь в ingredients чили, халапеньо или острый соус. "
       f"Параметры: {json.dumps(filters, ensure_ascii=False)}")
     body = json.dumps({"contents":[{"parts":[{"text":prompt}]}],"generationConfig":{"responseMimeType":"application/json"}}).encode()
     req=urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}",data=body,headers={"Content-Type":"application/json"},method="POST")
     with urllib.request.urlopen(req, timeout=25) as response:
         answer=json.loads(response.read())['candidates'][0]['content']['parts'][0]['text']
-    return _validate(json.loads(answer))
+    items = _validate(json.loads(answer))
+    return validate_constraints(items, str(filters.get("prompt", "")), filters.get("filters", []))
 

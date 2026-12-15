@@ -9,7 +9,7 @@ from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_POST
-from .generator import VENUE_CATEGORIES, generate_items, generate_with_gemini
+from .generator import ANIMAL_WORDS, VENUE_CATEGORIES, generate_items, generate_with_gemini, validate_constraints
 from .models import SavedMenu
 
 def _payload(request): return json.loads(request.body or "{}")
@@ -19,6 +19,11 @@ def _prompt_understood(text):
     if not text: return True
     text=text.lower()
     return bool(re.search(r"[а-яё]{3,}",text)) and not any(x in text for x in ("бетон","кирпич","пластик","стекло","яд"))
+def _replacement_warning(prompt, filters):
+    text=prompt.lower(); selected=" ".join(filters).lower()
+    if ("вегетариан" in selected or "веган" in selected) and any(word in text for word in ANIMAL_WORDS):
+        return "Мясной или рыбный компонент заменён растительной альтернативой, чтобы соблюсти выбранные фильтры."
+    return None
 def _analytics(item):
     cost=sum(int(row.get("purchase_price",0)) for row in item.get("ingredients",[])); price=max(1,int(item.get("price",1)))
     item["food_cost"]=cost; item["margin"]=round((price-cost)/price*100,1)
@@ -41,14 +46,17 @@ def generate(request):
         data=_payload(request); venue=data.get("venue",""); category=data.get("category","Основные блюда")
         if category not in VENUE_CATEGORIES.get(venue,[]): return JsonResponse({"error":"Выберите категорию, подходящую формату заведения."},status=400)
         data["prompt"]=str(data.get("prompt","")).strip()[:600]
+        filters=_filters(data)
         warning=None if _prompt_understood(data["prompt"]) else "Не получилось понять пожелание, вот идеи по выбранным параметрам"
         if warning: data["prompt"]=""
+        warning=warning or _replacement_warning(data["prompt"],filters)
         items=None; used_ai=False
         if settings.LLM_API_KEY:
             try: items=generate_with_gemini(data,settings.LLM_API_KEY,settings.LLM_MODEL); used_ai=True
             except Exception: pass
         if not items:
-            items=generate_items(category,min(5,max(1,int(data.get("count",3)))),data.get("season",""),data.get("vibe",""),venue,data["prompt"],data.get("inspiration") in (True,"true","1"),_filters(data),data.get("margin",70),data.get("budget"),data.get("exclude",[]))
+            items=generate_items(category,min(5,max(1,int(data.get("count",3)))),data.get("season",""),data.get("vibe",""),venue,data["prompt"],data.get("inspiration") in (True,"true","1"),filters,data.get("margin",70),data.get("budget"),data.get("exclude",[]))
+        validate_constraints(items,data["prompt"],filters)
         return JsonResponse({"items":[_analytics(item) for item in items],"warning":warning,"source":"ai" if used_ai else "fallback"})
     except (ValueError,TypeError,KeyError,json.JSONDecodeError): return JsonResponse({"error":"Проверьте параметры генерации."},status=400)
 
